@@ -5,19 +5,44 @@ on:
 
 permissions:
   contents: read
+  checks: write
 
 jobs:
   readme-check:
-    name: Pass / Fail
+    name: Publish Pass / Fail check
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Verify README.md is present and non-empty
+        id: validation
         run: |
           if [ ! -s README.md ]; then
             echo "::error::README.md is missing or empty."
+            echo "conclusion=failure" >> "$GITHUB_OUTPUT"
             exit 1
           fi
+          echo "conclusion=success" >> "$GITHUB_OUTPUT"
           echo "Pass: README.md exists and is non-empty."
+
+      - name: Publish Pass / Fail check
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CONCLUSION: ${{ steps.validation.outputs.conclusion || 'failure' }}
+        run: |
+          if [ "$CONCLUSION" = "success" ]; then
+            SUMMARY="README.md exists and is non-empty."
+          else
+            SUMMARY="README.md is missing, empty, or could not be validated."
+          fi
+
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/check-runs" \
+            -f name="Pass / Fail" \
+            -f head_sha="$HEAD_SHA" \
+            -f status="completed" \
+            -f conclusion="$CONCLUSION" \
+            -f 'output[title]=README validation' \
+            -f "output[summary]=$SUMMARY"
